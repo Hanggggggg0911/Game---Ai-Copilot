@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Drowsy Driving Awareness Game</title>
+    <style>
+        body {
+            background: #222;
+            color: white;
+            text-align: center;
+            overflow: hidden;
+            margin: 0;
+        }
+
+        canvas {
+            background: #444;
+            display: block;
+            margin: 0 auto;
+            border: 3px solid #888;
+        }
+
+        h1 {
+            margin: 10px;
+        }
+
+        .info {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            text-align: left;
+        }
+
+        .collision-alert {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            color: black;
+            padding: 20px;
+            border: 2px solid red;
+            border-radius: 10px;
+            text-align: left;
+            z-index: 1000;
+            display: none;
+        }
+
+        .collision-alert h2 {
+            color: red;
+        }
+
+        .collision-alert button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Drowsy Driving Awareness Game</h1>
+    <p>Stay alert! Drowsy driving can be as dangerous as drunk driving.</p>
+    <canvas id="myCanvas"></canvas>
+    <div class="info">
+        <p>Distance: <span id="distance">0</span> km</p>
+        <p>Fatigue Level: <span id="fatigue">Low</span></p>
+        <p>Safe Choices: <span id="safeChoices">0</span></p>
+        <p>Collisions: <span id="collisions">0</span></p>
+        <p>Driving Time: <span id="drivingTimeDisplay">0</span> minutes</p>
+    </div>
+
+    <div class="collision-alert" id="collisionAlert">
+        <h2>Collision!</h2>
+        <p>You crashed into another vehicle! Stay alert and maintain safe following distance.</p>
+        <p><strong>Key Facts:</strong></p>
+        <ul>
+            <li>Drowsy driving causes over 100,000 crashes annually.</li>
+            <li>Being awake for 18+ hours impairs driving like being legally drunk.</li>
+            <li>Microsleep episodes can last 4-5 seconds.</li>
+        </ul>
+        <p>Stay alert and avoid obstacles on the road.</p>
+        <button onclick="resetGame()">Try Again</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("myCanvas");
+        canvas.width = 400;
+        canvas.height = 600;
+        const ctx = canvas.getContext("2d");
+
+        let car = {
+            x: 100,
+            y: canvas.height - 240,
+            w: 40,
+            h: 60,
+            color: "red",
+            speedX: 0,
+            baseSpeed: 5 // 汽车的基础速度
+        };
+        let cars = [];
+        let score = 0;
+        let roadSpeed = 1; // 初始道路速度，调低一点
+        let gameSpeed = 0.5; // 初始游戏速度，调低一点
+        let obstacleCount = 5; // 障碍物数量
+        let drivingTime = 0; // 驾驶时间，单位：秒
+        let restReminderInterval = 10; // 休息提醒间隔，单位：秒
+        let isPaused = false; // 游戏是否暂停
+        let reminderShown = false; // 休息提醒已显示
+        let difficultyMultiplier = 1; // 难度倍数
+        let scoreMultiplier = 1; // 积分倍数
+        let lastReminderTime = 0; // 上次提醒的时间
+        let obstacleSpawnInterval = 200; // 初始障碍物生成间隔 (帧数)
+        let obstacleSpeed = 1; // 障碍物初始速度
+        let distance = 0; // 驾驶距离
+        let safeChoices = 0; // 安全选择次数
+        let collisions = 0; // 碰撞次数
+        let timeScale = 60; // 时间缩放倍数，现实1秒等于游戏60秒
+
+        // 创建更多的汽车 (障碍物)
+        for (let i = 0; i < obstacleCount; i++) {
+            cars.push({
+                x: Math.random() * canvas.width,
+                // 调整障碍物的初始位置，使其更分散
+                y: -200 * (i + 1),
+                w: 40,
+                h: 60,
+                color: "skyblue",
+                speedX: 0
+            });
+        }
+
+        function drawRoad() {
+            ctx.fillStyle = "#000"; // 修改背景颜色
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+ctx.fillStyle = "#FF0"; // 修改道路颜色
+            for (let i = -100; i < canvas.height + 100; i += 200) {
+                ctx.fillRect(195, i, 10, 100);
+            }
+        }
+
+        function drawCar(carToDraw) {
+            ctx.fillStyle = carToDraw.color;
+            ctx.fillRect(carToDraw.x, carToDraw.y, carToDraw.w, carToDraw.h);
+        }
+
+        function checkCollision(car1, car2) {
+            return !(car1.x + car1.w < car2.x ||
+                car2.x + car2.w < car1.x ||
+                car1.y + car1.h < car2.y ||
+                car2.y + car2.h < car1.y);
+        }
+
+        function showRestReminder() {
+            isPaused = true; // 暂停游戏
+            reminderShown = true; // 标记休息提醒已显示
+            let minutesDriven = Math.floor(drivingTime / 60); // 转换成游戏分钟
+            let continueDriving = confirm("You have been driving for " + minutesDriven + " minutes, do you want to continue?\nClick 'OK' to continue the game with increased difficulty and score!\nClick 'Cancel' to take a break, game difficulty will be reset, score will be kept but the accumulation speed will be reset.");
+            if (continueDriving) {
+                difficultyMultiplier += 0.5; // 难度增加
+                scoreMultiplier += 0.5; // 积分增加
+                gameSpeed += 0.1; // 增加游戏速度
+                roadSpeed += 0.2; // 增加道路速度
+                safeChoices++; // 安全选择次数增加
+                document.getElementById("safeChoices").innerText = safeChoices; // 更新安全选择次数
+                isPaused = false; // 继续游戏
+            } else {
+                difficultyMultiplier = 1; // 难度重置
+                gameSpeed = 0.5; // 重置游戏速度
+                roadSpeed = 1; // 重置道路速度
+                isPaused = false; // 继续游戏
+            }
+        }
+
+        function resetGame() {
+            document.getElementById("collisionAlert").style.display = "none";
+            score = 0;
+            difficultyMultiplier = 1; // 难度重置
+            gameSpeed = 0.5; // 重置游戏速度
+            roadSpeed = 1; // 重置道路速度
+            drivingTime = 0; // 重置驾驶时间
+            reminderShown = false; // 重置休息提醒状态
+            car.x = 100;
+            car.y = canvas.height - 240;
+
+            //重置障碍物位置
+            for (let j = 0; j < cars.length; j++) {
+                cars[j].x = Math.random() * canvas.width;
+                cars[j].y = -200 * (j + 1);
+            }
+        }
+
+        function update() {
+            if (isPaused) {
+                return; // 如果游戏暂停，则不更新游戏状态
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawRoad();
+
+            car.x += car.speedX;
+
+            if (car.x < 0) {
+                car.x = 0;
+            }
+            if (car.x > canvas.width - car.w) {
+                car.x = canvas.width - car.w;
+            }
+
+            drawCar(car);
+
+            // 控制障碍物移动
+            for (let i = 0; i < cars.length; i++) {
+                let otherCar = cars[i];
+
+                // 根据不同阶段调整障碍物速度
+                if (drivingTime < 180) { // 3分钟 * 60 = 180秒
+                    obstacleSpeed = 1; // 第一阶段
+                } else if (drivingTime < 20 * 60) { // 20分钟 * 60 = 1200秒
+                    obstacleSpeed = 1.2; // 第二阶段
+                } else {
+                    obstacleSpeed = 1.4; // 第三阶段
+                }
+
+                otherCar.y += roadSpeed * gameSpeed * difficultyMultiplier * obstacleSpeed;
+
+                // 如果障碍物移出屏幕，重置其位置
+                if (otherCar.y > canvas.height) {
+                    otherCar.y = -200; // 放到屏幕上方
+                    otherCar.x = Math.random() * canvas.width; // 随机 x 坐标
+                }
+
+                drawCar(otherCar);
+
+                if (checkCollision(car, otherCar)) {
+                    collisions++; // 碰撞次数增加
+                    document.getElementById("collisions").innerText = collisions; // 更新碰撞次数
+                    isPaused = true;
+                    document.getElementById("collisionAlert").style.display = "block";
+                    return;
+                }
+            }
+score += Math.floor(gameSpeed * scoreMultiplier); // 积分增长速度随着 gameSpeed 和 积分倍数 增加
+            distance += roadSpeed * gameSpeed * difficultyMultiplier * obstacleSpeed; // 增加驾驶距离
+            document.getElementById("distance").innerText = Math.floor(distance / 100); // 更新驾驶距离
+            document.getElementById("drivingTimeDisplay").innerText = Math.floor(drivingTime / 60); // 更新驾驶时间
+            ctx.fillStyle = "#FFF";
+            ctx.font = "20px Arial";
+            ctx.fillText("Score: " + score, 10, 30);
+
+            drivingTime += (1 / 60) * timeScale; // 增加驾驶时间，1 秒 = 1 分钟
+
+            // 每隔一段时间显示休息提醒
+            if (drivingTime >= 10 * 60 && drivingTime - lastReminderTime >= restReminderInterval * 60) { // 10分钟 * 60 = 600秒
+                showRestReminder();
+                lastReminderTime = drivingTime;
+            }
+
+            reminderShown = false; // 重置休息提醒状态
+        }
+
+        document.addEventListener("keydown", function(event) {
+            switch (event.key) {
+                case "ArrowLeft":
+                    car.speedX = -car.baseSpeed; // 控制汽车移动
+                    break;
+                case "ArrowRight":
+                    car.speedX = car.baseSpeed; // 控制汽车移动
+                    break;
+            }
+        });
+
+        document.addEventListener("keyup", function(event) {
+            switch (event.key) {
+                case "ArrowLeft":
+                    car.speedX = 0;
+                    break;
+                case "ArrowRight":
+                    car.speedX = 0;
+                    break;
+            }
+        });
+
+        let intervalId = setInterval(update, 1000 / 60);
+    </script>
+</body>
+
+</html>
